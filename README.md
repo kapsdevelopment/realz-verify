@@ -5,8 +5,7 @@ Public verification website for Realz image proofs.
 This site:
 - verifies Realz proof IDs
 - displays only public thumbnails
-- prefers the public C2PA thumbnail artifact when it exists, then falls back to
-  the regular public thumbnail
+- uses the thumbnail URL returned by `public_verify` for shared proofs
 - never accesses original images
 - requires no authentication
 
