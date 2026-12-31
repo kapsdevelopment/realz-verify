@@ -35,7 +35,7 @@
       <div id="status" class="status" data-kind="info">
         <div class="statusText">
           <strong>Verifiserer…</strong>
-          <small>Checking cryptographic proof</small>
+          <small>Checking the original proof signature</small>
         </div>
       </div>
 
@@ -50,7 +50,7 @@
         <div id="thumbOverlay" class="thumbOverlay" hidden>
           <div class="verifyPill" id="verifyPill" data-kind="info">
             <span class="pillIcon" aria-hidden="true">✓</span>
-            <span id="verifyPillText">VERIFIED</span>
+            <span id="verifyPillText">CHECKING</span>
           </div>
         </div>
       </div>
@@ -191,6 +191,6 @@
     </footer>
   </main>
 
-  <script src="/app.js"></script>
+  <script src="/app.js?v=proof-signature-2"></script>
 </body>
 </html>

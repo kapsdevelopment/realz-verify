@@ -181,9 +181,13 @@ function setProofDetails(data) {
 
 async function fetchVerify(proofId) {
   const url = `${VERIFY_ENDPOINT}?proof_id=${encodeURIComponent(proofId)}`;
-  const res = await fetch(url, { method: "GET" });
-  const data = await res.json().catch(() => null);
-  return { ok: res.ok, status: res.status, data };
+  try {
+    const res = await fetch(url, { method: "GET", cache: "no-store" });
+    const data = await res.json();
+    return { ok: res.ok, status: res.status, data };
+  } catch {
+    return { ok: false, data: { reason_code: "VERIFICATION_UNAVAILABLE" } };
+  }
 }
 
 function initReportForm(params) {
@@ -232,6 +236,9 @@ function humanReason(reason) {
     (reason === "PROOF_NOT_FOUND" && "This proof ID doesn’t exist.") ||
     (reason === "THUMB_UNAVAILABLE" && "Thumbnail is unavailable right now.") ||
     (reason === "SIGNATURE_INVALID" && "The proof signature didn’t verify.") ||
+    (reason === "VERIFICATION_UNKNOWN" && "Realz has insufficient information to confirm this signature.") ||
+    (reason === "VERIFICATION_UNAVAILABLE" && "The verification service is temporarily unavailable. Please try again.") ||
+    (reason === "NOT_PUBLISHED" && "This photo is private.") ||
     (reason === "KEY_INACTIVE" && "The signing key is no longer active.") ||
     "Realz can’t confirm this proof right now."
   );
@@ -240,7 +247,7 @@ function humanReason(reason) {
 (async function init() {
   // initial UI (skeleton)
   setBadge("Verifying", "info");
-  setStatus("Verifiserer…", "info", "Checking cryptographic proof");
+  setStatus("Verifying…", "info", "Checking the original proof signature");
   setSubtitle("");
   setThumbLoading(true);
   hideThumbOverlay();
@@ -296,7 +303,7 @@ function humanReason(reason) {
 
   // --- Tombstone: deleted by owner ---
   // Handle this early so it never looks like a system failure.
-  if (data?.reason_code === "DELETED_BY_OWNER") {
+  if (data?.trust === "revoked" || data?.reason_code === "DELETED_BY_OWNER") {
     setBadge("DELETED", "bad");
     setStatus("Deleted by owner", "bad", "This proof was intentionally removed");
 
@@ -314,8 +321,8 @@ function humanReason(reason) {
 
   if (!ok) {
     setBadge("NOT VERIFIED", "bad");
-    setStatus("⚠️ Could not verify", "bad", `Server responded ${status}`);
-    safeSetText("trust", data?.trust ?? "Not verified");
+    setStatus("Could not verify", "bad", status ? `Server responded ${status}` : "Service unavailable");
+    safeSetText("trust", "Not verified");
     safeSetText("capturedAt", formatUtc(data?.captured_at_utc));
 
     const msg = humanReason(data?.reason_code);
@@ -331,16 +338,19 @@ function humanReason(reason) {
 
   safeSetText("capturedAt", captured);
 
-  if (trust === "verified") {
+  if (trust === "verified" && data?.proof_id === proofId && data?.reason_code === null &&
+      data?.verification?.status === "verified" && data.verification.scope === "original_proof") {
     setBadge("VERIFIED", "good");
-    setStatus("✅ Realz-verified", "good", "Proof matches capture-time signature");
+    setStatus("Signature verified", "good", "Checked by Realz");
     safeSetText("trust", "Verified");
-    setSubtitle("This image matches a cryptographic proof created at capture time.");
+    setSubtitle("Realz verified the signature on the original proof. The photo shown here is a preview.");
 
     if (thumbUrl) setThumbOverlay("good", "VERIFIED");
   } else {
     setBadge("NOT VERIFIED", "bad");
-    setStatus("⚠️ Could not verify", "bad", "Realz can’t confirm this proof right now");
+    const invalid = data?.verification?.status === "invalid";
+    setStatus(invalid ? "Invalid signature" : "Could not verify", "bad",
+      invalid ? "The original proof failed verification" : "Realz can’t confirm this proof right now");
     safeSetText("trust", "Not verified");
 
     const msg = humanReason(data?.reason_code);
