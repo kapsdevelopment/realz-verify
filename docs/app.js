@@ -179,6 +179,57 @@ function setProofDetails(data) {
   }
 }
 
+async function renderV3(proofId, ok, data) {
+  const img = document.getElementById("thumb");
+  const url = VERIFY_ENDPOINT + "?proof_id=" + encodeURIComponent(proofId) + "&thumbnail=1";
+  let objectUrl;
+  try {
+    if (!ok || data.proof_version !== 3 || data.proof_id !== proofId ||
+        data.trust !== "verified" || data.reason_code !== null ||
+        data.verification?.scope !== "capture_and_thumbnail" || data.verification.status !== "verified" ||
+        data.crypto?.alg !== "ML-DSA-65" || data.publication?.revision !== 1 ||
+        typeof data.publication.jws !== "string" || data.thumb?.url !== url) {
+      throw new Error("Missing verification");
+    }
+    setStatus("Verifying…", "info", "Checking the preview signature in this browser");
+    const { verifyThumbnail, MAX_THUMB } = await import("/proof-v3.js?v=1");
+    const response = await fetch(url, { cache: "no-store", redirect: "error", credentials: "omit" });
+    if (response.status !== 200 || response.headers.get("content-type")?.split(";")[0] !== "image/jpeg" ||
+        Number(response.headers.get("content-length")) > MAX_THUMB) throw new Error("Invalid preview");
+    const jpeg = new Uint8Array(await response.arrayBuffer());
+    const { doc, key } = await verifyThumbnail(data.publication.jws, proofId, 1, jpeg);
+    // Display exactly the checked bytes. A second fetch could return a different image.
+    objectUrl = URL.createObjectURL(new Blob([jpeg], { type: "image/jpeg" }));
+    img.loading = "eager";
+    img.src = objectUrl;
+    await img.decode();
+    setThumbAspectRatio(img.naturalWidth, img.naturalHeight);
+    setProofDetails(data);
+    safeSetText("hashLabel", "Preview SHA-256");
+    safeSetText("originalHash", doc.sha256);
+    safeSetText("previewSignature", key.alg + ", key " + key.kid);
+    setRowVisible("previewSignatureRow", true);
+    safeSetText("capturedAt", formatUtc(data.captured_at_utc));
+    safeSetText("trust", "Verified");
+    setBadge("VERIFIED", "good");
+    setStatus("Proof and preview verified", "good", "Both signatures are valid");
+    setSubtitle("Realz verified the original proof. This browser verified the signed preview against the image shown here.");
+    setThumbOverlay("good", "VERIFIED");
+  } catch {
+    img.removeAttribute("src");
+    showThumb(false);
+    setProofDetails(null);
+    setBadge("NOT VERIFIED", "bad");
+    setStatus("Could not verify", "bad", "Preview hidden");
+    safeSetText("trust", "Not verified");
+    setSubtitle(data?.reason_code ? humanReason(data.reason_code) :
+      "This browser could not verify the signed preview. Please try again.");
+  } finally {
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+    setThumbLoading(false);
+  }
+}
+
 async function fetchVerify(proofId) {
   const url = `${VERIFY_ENDPOINT}?proof_id=${encodeURIComponent(proofId)}`;
   try {
@@ -276,6 +327,11 @@ function humanReason(reason) {
   safeSetText("proofId", proofId);
 
   const { ok, status, data } = await fetchVerify(proofId);
+  if (data?.proof_version === 3 || data?.publication || data?.crypto?.alg === "ML-DSA-65" ||
+      data?.verification?.scope === "capture_and_thumbnail") {
+    await renderV3(proofId, ok, data);
+    return;
+  }
   setProofDetails(data);
 
   // thumb
